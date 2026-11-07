@@ -1,0 +1,21 @@
+{
+  "source": "tour-master.mp3",
+  "voice": "Viraj",
+  "sampleRate": 44100,
+  "channels": 1,
+  "segments": [
+    { "id": "opening", "file": "01-opening.mp3", "start": 0.00, "end": 22.57, "moment": "tour-opening" },
+    { "id": "sun", "file": "02-sun.mp3", "start": 22.57, "end": 49.93, "moment": "sun-introduction" },
+    { "id": "mercury", "file": "03-mercury.mp3", "start": 49.93, "end": 75.54, "moment": "mercury-inspection" },
+    { "id": "venus", "file": "04-venus.mp3", "start": 75.54, "end": 100.64, "moment": "venus-inspection" },
+    { "id": "earth", "file": "05-earth.mp3", "start": 100.64, "end": 125.58, "moment": "earth-inspection" },
+    { "id": "moon", "file": "06-moon.mp3", "start": 125.58, "end": 143.62, "moment": "moon-inspection" },
+    { "id": "mars", "file": "07-mars.mp3", "start": 143.62, "end": 166.87, "moment": "mars-inspection" },
+    { "id": "rocky-worlds-conclusion", "file": "08-rocky-worlds-conclusion.mp3", "start": 166.87, "end": 187.31, "moment": "rocky-route-transition" },
+    { "id": "jupiter", "file": "09-jupiter.mp3", "start": 187.31, "end": 214.62, "moment": "jupiter-inspection" },
+    { "id": "saturn", "file": "10-saturn.mp3", "start": 214.62, "end": 241.60, "moment": "saturn-inspection" },
+    { "id": "uranus", "file": "11-uranus.mp3", "start": 242.05, "end": 265.68, "moment": "uranus-inspection" },
+    { "id": "neptune", "file": "12-neptune.mp3", "start": 265.68, "end": 301.54, "moment": "neptune-inspection" },
+    { "id": "tour-ending", "file": "13-tour-ending.mp3", "start": 301.54, "end": 311.95, "moment": "tour-complete" }
+  ]
+}

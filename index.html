@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#040814" />
+    <meta name="description" content="Orbital Gallery is an interactive 3D space museum for browser and WebXR." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='17' fill='%2358b8ff'/%3E%3Cellipse cx='32' cy='32' rx='29' ry='10' fill='none' stroke='%23f2c078' stroke-width='4' transform='rotate(-18 32 32)'/%3E%3C/svg%3E" />
+    <title>Orbital Gallery — Mission Control</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="experience" aria-label="Interactive 3D space museum"></canvas>
+      <div id="ui" aria-live="polite"></div>
+      <div class="loading-screen" id="loading-screen" role="status" aria-live="polite">
+        <div class="loading-system" aria-hidden="true">
+          <span class="loading-sun"></span>
+          <span class="loading-orbit orbit-one"><i></i></span>
+          <span class="loading-orbit orbit-two"><i></i></span>
+        </div>
+        <p>Preparing Mission Control</p>
+        <div class="loading-track"><span id="loading-progress"></span></div>
+        <small id="loading-label">Loading celestial objects · 0%</small>
+      </div>
+      <div class="hover-label" id="hover-label" aria-hidden="true"></div>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
