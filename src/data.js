@@ -40,6 +40,47 @@ export const EXPLORER_OVERLAYS = {
   distances: { name: 'Distances', copy: 'Measure from Earth to the world under your pointer' },
 };
 
+export const ECLIPSE_SIMULATIONS = {
+  solar: {
+    name: 'Solar Eclipse', shortName: 'Solar', accent: '#f2c078', durationMinutes: 240,
+    promise: 'Follow the Moon’s shadow across Earth and reveal the path of totality.',
+    safety: 'Never view the Sun directly without certified eclipse protection, except during the brief total phase from inside the path of totality.',
+    phases: [
+      { from: 0, to: 0.14, name: 'Approach', detail: 'The Moon approaches the Sun–Earth line.' },
+      { from: 0.14, to: 0.42, name: 'Partial ingress', detail: 'The penumbra reaches Earth before the narrow umbra.' },
+      { from: 0.42, to: 0.58, name: 'Totality', detail: 'The umbra crosses Earth and the solar corona becomes visible.' },
+      { from: 0.58, to: 0.86, name: 'Partial egress', detail: 'The umbra departs while the wider penumbra still covers part of Earth.' },
+      { from: 0.86, to: 1.01, name: 'Complete', detail: 'Direct sunlight returns across the modeled region.' },
+    ],
+    impacts: {
+      geometry: { name: 'Shadow geometry', metric: 'Umbra + penumbra', peak: 'Narrow path of totality', copy: 'The dark umbra produces totality. The much wider penumbra produces a partial eclipse.' },
+      light: { name: 'Light and temperature', metric: 'Localized solar input', peak: 'Twilight-like totality', copy: 'The sudden loss of direct solar radiation creates brief local darkness and measurable cooling.' },
+      atmosphere: { name: 'Upper atmosphere', metric: 'Ionospheric ionization', peak: 'Electron density decreases', copy: 'Reduced ultraviolet radiation temporarily lowers ionization and cools portions of the upper atmosphere.' },
+      signals: { name: 'Radio and navigation', metric: 'HF radio + GPS', peak: 'Propagation conditions shift', copy: 'Changing ionospheric density can alter signal reflection, absorption, refraction, and navigation accuracy.' },
+    },
+  },
+  lunar: {
+    name: 'Lunar Eclipse', shortName: 'Lunar', accent: '#d98a72', durationMinutes: 360,
+    promise: 'Move the Moon through Earth’s shadow and see why totality turns red.',
+    safety: 'A lunar eclipse is safe to view directly. It is visible from the nighttime half of Earth when the Moon is above the horizon.',
+    phases: [
+      { from: 0, to: 0.12, name: 'Full Moon', detail: 'The Moon approaches Earth’s outer shadow.' },
+      { from: 0.12, to: 0.28, name: 'Penumbral ingress', detail: 'The Moon dims subtly inside Earth’s faint outer shadow.' },
+      { from: 0.28, to: 0.43, name: 'Partial ingress', detail: 'Earth’s dark umbra appears to take a growing bite from the Moon.' },
+      { from: 0.43, to: 0.57, name: 'Totality', detail: 'The Moon is fully inside the umbra and filtered red light reaches its surface.' },
+      { from: 0.57, to: 0.72, name: 'Partial egress', detail: 'Direct sunlight returns across part of the lunar surface.' },
+      { from: 0.72, to: 0.88, name: 'Penumbral egress', detail: 'Only the faint outer shadow remains.' },
+      { from: 0.88, to: 1.01, name: 'Complete', detail: 'The full Moon returns to direct sunlight.' },
+    ],
+    impacts: {
+      geometry: { name: 'Earth’s shadow', metric: 'Penumbra + umbra', peak: 'Moon fully inside umbra', copy: 'A lunar eclipse occurs at full Moon when Earth lies precisely between the Sun and Moon.' },
+      color: { name: 'Atmospheric color', metric: 'Refracted sunlight', peak: 'Red-orange totality', copy: 'Earth’s atmosphere scatters shorter blue wavelengths and bends longer red wavelengths into the shadow.' },
+      thermal: { name: 'Lunar cooling', metric: 'Surface temperature', peak: 'About 160–200 K', copy: 'Sunlit terrain can be about 300–400 K before cooling by more than 100 K per hour in eclipse.' },
+      science: { name: 'What scientists learn', metric: 'Thermal inertia', peak: 'Regolith and rock differences', copy: 'Different cooling rates reveal particle size, exposed rock, crater material, and other surface properties.' },
+    },
+  },
+};
+
 export const TOUR_ROUTES = {
   rocky: { name: 'Rocky Worlds', promise: 'Four solid worlds shaped by heat, impact, atmosphere, and time.', keys: ['sun', 'mercury', 'venus', 'earth', 'moon', 'mars'], clips: ['01-opening.mp3', '02-sun.mp3', '03-mercury.mp3', '04-venus.mp3', '05-earth.mp3', '06-moon.mp3', '07-mars.mp3', '08-rocky-worlds-conclusion.mp3', '13-tour-ending.mp3'] },
   giant: { name: 'Giant Worlds', promise: 'Four enormous worlds built from atmosphere, storms, rings, and extreme weather.', keys: ['sun', 'jupiter', 'saturn', 'uranus', 'neptune'], clips: ['01-opening.mp3', '02-sun.mp3', '09-jupiter.mp3', '10-saturn.mp3', '11-uranus.mp3', '12-neptune.mp3', '13-tour-ending.mp3'] },

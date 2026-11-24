@@ -1,4 +1,4 @@
-import { ACHIEVEMENTS, ANSWER_LABELS, EXPLORER_DATA, EXPLORER_LENSES, EXPLORER_OVERLAYS, getTourPulse, LAB_MISSIONS, OBJECTS, OBJECT_KEYS, TOUR_ROUTES } from './data.js';
+import { ACHIEVEMENTS, ANSWER_LABELS, ECLIPSE_SIMULATIONS, EXPLORER_DATA, EXPLORER_LENSES, EXPLORER_OVERLAYS, getTourPulse, LAB_MISSIONS, OBJECTS, OBJECT_KEYS, TOUR_ROUTES } from './data.js';
 
 const button = (label, action, classes = 'button primary', data = '') =>
   '<button type="button" class="' + classes + '" data-action="' + action + '" ' + data + '>' + label + '</button>';
@@ -54,6 +54,25 @@ export class MuseumUI {
       this.objectDock(state) +
       this.factDrawer(state) +
       this.overlay(state);
+  }
+
+  updateEclipseRuntime(state) {
+    const eclipse = state.lab?.eclipse;
+    if (!eclipse) return;
+    const simulation = ECLIPSE_SIMULATIONS[eclipse.type];
+    const phase = simulation.phases[eclipse.phaseIndex] ?? simulation.phases[0];
+    const intensity = eclipseIntensity(eclipse.progress);
+    const progress = Math.round(eclipse.progress * 1000);
+    const range = this.root.querySelector('[data-eclipse-progress]');
+    if (range) range.value = String(progress);
+    const time = this.root.querySelector('[data-eclipse-time]');
+    if (time) time.textContent = eclipseTimeLabel(simulation, eclipse.progress);
+    const phaseName = this.root.querySelector('[data-eclipse-phase]');
+    if (phaseName) phaseName.textContent = phase.name;
+    const strength = this.root.querySelector('[data-eclipse-strength]');
+    if (strength) strength.textContent = Math.round(intensity * 100) + '%';
+    const meter = this.root.querySelector('[data-eclipse-meter]');
+    if (meter) meter.style.setProperty('--strength', (intensity * 100) + '%');
   }
 
   header(state) {
@@ -145,6 +164,7 @@ export class MuseumUI {
   }
 
   lab(state) {
+    if (state.lab.phase === 'eclipse' && state.lab.eclipse) return this.eclipseLab(state);
     const mission = LAB_MISSIONS.find((item) => item.id === state.lab.missionId);
     const speedLabels = { 0: 'Paused', 0.28: 'Calm', 0.75: 'Active', 1.5: 'Fast' };
     return '<section class="explorer-shell">' +
@@ -154,11 +174,32 @@ export class MuseumUI {
       '<div class="explorer-control time-control"><span>Orbital motion <b>' + speedLabels[state.lab.timeScale] + '</b></span><div>' +
       [['0','Pause'],['0.28','Calm'],['0.75','Active'],['1.5','Fast']].map(([value, label]) => '<button type="button" class="' + (String(state.lab.timeScale) === value ? 'is-active' : '') + '" data-action="explorer-speed" data-speed="' + value + '" aria-label="' + label + ' orbital motion">' + label + '</button>').join('') +
       '</div></div>' +
+      '<div class="explorer-control phenomenon-control"><span>Earth phenomena <b>Interactive</b></span><div>' +
+      Object.entries(ECLIPSE_SIMULATIONS).map(([type, simulation]) => '<button type="button" data-action="start-eclipse" data-type="' + type + '" style="--accent:' + simulation.accent + '"><i></i><span><b>' + simulation.name + '</b><small>' + simulation.promise + '</small></span></button>').join('') +
+      '</div></div>' +
       (state.lab.pinnedKey ? '<div class="pinned-world"><i style="--accent:' + OBJECTS[state.lab.pinnedKey].accent + '"></i><span><b>' + OBJECTS[state.lab.pinnedKey].name + ' pinned</b><small>Select another world to compare.</small></span></div>' : '') +
       '</aside>' : '') +
       (state.lab.phase === 'overview' ? '<div class="explorer-gesture-hint"><b>Drag empty space</b> to orbit · <b>Scroll</b> to zoom · <b>Select a world</b> to approach</div>' : '') +
       (state.lab.phase === 'overview' && state.lab.promptVisible && mission ? '<aside class="discovery-prompt"><button type="button" data-action="dismiss-explorer-prompt" aria-label="Dismiss discovery">×</button><small>Optional discovery</small><b>' + mission.title + '</b><p>' + mission.copy + '</p></aside>' : '') +
       '</section>';
+  }
+
+  eclipseLab(state) {
+    const eclipse = state.lab.eclipse;
+    const simulation = ECLIPSE_SIMULATIONS[eclipse.type];
+    const phase = simulation.phases[eclipse.phaseIndex] ?? simulation.phases[0];
+    const impact = simulation.impacts[eclipse.impact];
+    const intensity = eclipseIntensity(eclipse.progress);
+    return '<section class="eclipse-shell" style="--eclipse-accent:' + simulation.accent + '">' +
+      '<aside class="eclipse-console"><button type="button" class="eclipse-back" data-action="eclipse-exit">‹ Earth dossier</button><p class="kicker">Earth phenomenon</p><h1>' + simulation.name + '</h1><p>' + simulation.promise + '</p>' +
+      '<div class="eclipse-phase"><span>Current phase</span><b data-eclipse-phase>' + phase.name + '</b><p>' + phase.detail + '</p></div>' +
+      '<ol class="phase-track">' + simulation.phases.map((item, index) => '<li class="' + (index === eclipse.phaseIndex ? 'is-active' : index < eclipse.phaseIndex ? 'is-past' : '') + '"><i></i><span>' + item.name + '</span></li>').join('') + '</ol>' +
+      '<div class="eclipse-playback"><button type="button" class="eclipse-play" data-action="eclipse-toggle">' + (eclipse.playing ? 'Pause' : eclipse.progress >= 1 ? 'Play again' : 'Play') + '</button><button type="button" data-action="eclipse-replay">Replay</button></div>' +
+      '<div class="eclipse-speed" aria-label="Simulation speed">' + [0.5,1,2,4].map((speed) => '<button type="button" class="' + (eclipse.speed === speed ? 'is-active' : '') + '" data-action="eclipse-speed" data-speed="' + speed + '">' + speed + '×</button>').join('') + '</div></aside>' +
+      '<aside class="eclipse-impact"><p class="kicker">Observed impacts</p><h2>What changes?</h2><nav>' + Object.entries(simulation.impacts).map(([id,item]) => '<button type="button" class="' + (eclipse.impact === id ? 'is-active' : '') + '" data-action="eclipse-impact" data-impact="' + id + '">' + item.name + '</button>').join('') + '</nav>' +
+      '<div class="impact-reading"><small>' + impact.metric + '</small><b>' + impact.peak + '</b><div class="impact-meter" data-eclipse-meter style="--strength:' + (intensity * 100) + '%"><i></i></div><span>Modeled effect strength <b data-eclipse-strength>' + Math.round(intensity * 100) + '%</b></span><p>' + impact.copy + '</p></div>' +
+      '<div class="eclipse-safety"><i></i><p>' + simulation.safety + '</p></div><small class="model-note">Compressed educational model · not a date or location predictor</small></aside>' +
+      '<div class="eclipse-timeline"><span>Start</span><input type="range" min="0" max="1000" step="1" value="' + Math.round(eclipse.progress * 1000) + '" data-action="eclipse-seek" data-eclipse-progress aria-label="Eclipse simulation timeline"><span>End</span><b data-eclipse-time>' + eclipseTimeLabel(simulation, eclipse.progress) + '</b><button type="button" data-action="eclipse-return-system">Return to Solar System</button></div></section>';
   }
 
   comparison(objects) {
@@ -251,8 +292,9 @@ export class MuseumUI {
         : tab === 'moons'
           ? '<div class="dossier-story"><small>Moon system</small><h3>' + object.moons + ' known</h3>' + (data.majorMoons.length ? '<p>Major examples</p><div class="moon-list">' + data.majorMoons.map((moon) => '<span>' + moon + '</span>').join('') + '</div>' : '<p>This world has no known natural satellites.</p>') + '</div>'
           : '<div class="dossier-story"><small>Related study</small><p>' + data.study + '</p><blockquote>' + data.surprise + '</blockquote></div>';
+    const phenomena = state.inspectedKey === 'earth' ? '<section class="earth-phenomena"><small>Simulate an Earth phenomenon</small><div>' + Object.entries(ECLIPSE_SIMULATIONS).map(([type, simulation]) => '<button type="button" data-action="start-eclipse" data-type="' + type + '" style="--accent:' + simulation.accent + '"><i></i><span><b>' + simulation.name + '</b><small>' + simulation.shortName + ' alignment lab</small></span></button>').join('') + '</div></section>' : '';
     return '<aside class="explorer-dossier" style="--accent:' + object.accent + '"><button class="drawer-close" type="button" data-action="explorer-return" aria-label="Return to Solar System">×</button><div class="drawer-heading"><i></i><span><small>' + object.type + '</small><h2>' + object.name + '</h2></span></div><nav class="dossier-tabs">' +
-      [['overview','Overview'],['environment','Environment'],['moons','Moons'],['study','Study']].map(([id,label]) => '<button type="button" class="' + (tab === id ? 'is-active' : '') + '" data-action="explorer-tab" data-tab="' + id + '">' + label + '</button>').join('') + '</nav><div class="dossier-content">' + content + '</div><div class="dossier-actions">' + button('Pin for comparison', 'explorer-pin', 'button secondary compact') + button('Return to system', 'explorer-return', 'text-button') + '</div></aside>';
+      [['overview','Overview'],['environment','Environment'],['moons','Moons'],['study','Study']].map(([id,label]) => '<button type="button" class="' + (tab === id ? 'is-active' : '') + '" data-action="explorer-tab" data-tab="' + id + '">' + label + '</button>').join('') + '</nav><div class="dossier-content">' + content + '</div>' + phenomena + '<div class="dossier-actions">' + button('Pin for comparison', 'explorer-pin', 'button secondary compact') + button('Return to system', 'explorer-return', 'text-button') + '</div></aside>';
   }
 
   explorerComparison(state) {
@@ -356,4 +398,18 @@ export class MuseumUI {
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]);
+}
+
+function eclipseIntensity(progress) {
+  return Math.max(0, 1 - Math.min(1, Math.abs(progress - 0.5) / 0.38));
+}
+
+function eclipseTimeLabel(simulation, progress) {
+  const minutes = Math.round((progress - 0.5) * simulation.durationMinutes);
+  if (minutes === 0) return 'Maximum alignment';
+  const sign = minutes < 0 ? '−' : '+';
+  const absolute = Math.abs(minutes);
+  const hours = Math.floor(absolute / 60);
+  const remainder = absolute % 60;
+  return sign + (hours ? hours + 'h ' : '') + remainder + 'm';
 }

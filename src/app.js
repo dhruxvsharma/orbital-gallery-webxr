@@ -1,4 +1,4 @@
-import { getTourPulse, LAB_MISSIONS, OBJECT_KEYS, OBJECTS, TOUR_ROUTES } from './data.js';
+import { ECLIPSE_SIMULATIONS, getTourPulse, LAB_MISSIONS, OBJECT_KEYS, OBJECTS, TOUR_ROUTES } from './data.js';
 
 const CLIPS = {
   sun: '02-sun.mp3', mercury: '03-mercury.mp3', venus: '04-venus.mp3', earth: '05-earth.mp3',
@@ -14,6 +14,8 @@ export class AppController {
     this.storage = storage;
     this.challengeMachine = challenge;
     this.xr = xr;
+    this.eclipseTimer = null;
+    this.eclipseLastTick = 0;
     this.state = {
       view: 'loading',
       overlay: null,
@@ -59,7 +61,7 @@ export class AppController {
 
   action(action, payload = {}) {
     this.unlockAudio();
-    const silentActions = ['set-volume', 'set-muted', 'set-motion'];
+    const silentActions = ['set-volume', 'set-muted', 'set-motion', 'eclipse-seek'];
     if (!silentActions.includes(action)) this.audio.playSfx('select');
     const actions = {
       home: () => this.goHome(),
@@ -83,6 +85,14 @@ export class AppController {
       'explorer-pin': () => this.pinExplorerObject(),
       'explorer-clear-compare': () => this.clearExplorerComparison(),
       'dismiss-explorer-prompt': () => this.dismissExplorerPrompt(),
+      'start-eclipse': () => this.startEclipse(payload.type),
+      'eclipse-toggle': () => this.toggleEclipsePlayback(),
+      'eclipse-replay': () => this.replayEclipse(),
+      'eclipse-seek': () => this.seekEclipse(payload.value),
+      'eclipse-speed': () => this.setEclipseSpeed(payload.speed),
+      'eclipse-impact': () => this.setEclipseImpact(payload.impact),
+      'eclipse-exit': () => this.exitEclipse(),
+      'eclipse-return-system': () => this.returnToExplorer(),
       'open-challenge': () => this.openChallenge(),
       'start-challenge': () => this.startChallengeFromForm(),
       answer: () => this.answer(payload.choice),
@@ -114,6 +124,8 @@ export class AppController {
 
   goHome() {
     this.stopTimer();
+    this.stopEclipseTimer();
+    this.scene.endEclipse?.();
     this.audio.stopVoice();
     this.scene.closeInspection(false);
     this.scene.setFeedback(null, null);
@@ -124,6 +136,8 @@ export class AppController {
   }
 
   openTour() {
+    this.stopEclipseTimer();
+    this.scene.endEclipse?.();
     this.state.view = 'tour-select';
     this.state.overlay = null;
     this.state.inspectedKey = null;
@@ -226,6 +240,8 @@ export class AppController {
   }
 
   startLab() {
+    this.stopEclipseTimer();
+    this.scene.endEclipse?.();
     this.audio.setMode('experience');
     this.state.view = 'lab';
     this.state.activeKeys = OBJECT_KEYS;
@@ -374,7 +390,10 @@ export class AppController {
 
   returnToExplorer() {
     if (!this.state.lab) return;
+    this.stopEclipseTimer();
+    this.scene.endEclipse?.();
     this.state.lab.phase = 'overview';
+    this.state.lab.eclipse = null;
     this.state.lab.compare = [];
     this.state.inspectedKey = null;
     this.scene.setExplorerOverview({ lens: this.state.lab.lens, overlays: this.state.lab.overlays, timeScale: this.state.lab.timeScale });
@@ -441,6 +460,112 @@ export class AppController {
     this.render();
   }
 
+  startEclipse(type) {
+    const simulation = ECLIPSE_SIMULATIONS[type];
+    if (!this.state.lab || !simulation) return;
+    this.stopEclipseTimer();
+    this.state.lab.phase = 'eclipse';
+    this.state.lab.eclipse = {
+      type,
+      progress: 0,
+      playing: true,
+      speed: 1,
+      impact: 'geometry',
+      phaseIndex: 0,
+    };
+    this.state.inspectedKey = null;
+    this.state.focusedKey = 'earth';
+    this.scene.startEclipse(type);
+    this.scene.setEclipseProgress(type, 0);
+    this.startEclipseTimer();
+    this.render();
+  }
+
+  toggleEclipsePlayback() {
+    const eclipse = this.state.lab?.eclipse;
+    if (!eclipse) return;
+    if (eclipse.progress >= 1) eclipse.progress = 0;
+    eclipse.playing = !eclipse.playing;
+    this.eclipseLastTick = performance.now();
+    this.scene.setEclipseProgress(eclipse.type, eclipse.progress);
+    this.render();
+  }
+
+  replayEclipse() {
+    const eclipse = this.state.lab?.eclipse;
+    if (!eclipse) return;
+    Object.assign(eclipse, { progress: 0, playing: true, phaseIndex: 0 });
+    this.eclipseLastTick = performance.now();
+    this.scene.setEclipseProgress(eclipse.type, 0);
+    this.render();
+  }
+
+  seekEclipse(value) {
+    const eclipse = this.state.lab?.eclipse;
+    if (!eclipse) return;
+    eclipse.progress = Math.max(0, Math.min(1, Number(value) / 1000));
+    eclipse.playing = false;
+    eclipse.phaseIndex = this.getEclipsePhaseIndex(eclipse.type, eclipse.progress);
+    this.scene.setEclipseProgress(eclipse.type, eclipse.progress);
+    this.render();
+  }
+
+  setEclipseSpeed(value) {
+    const eclipse = this.state.lab?.eclipse;
+    if (!eclipse) return;
+    const speed = Number(value);
+    eclipse.speed = [0.5, 1, 2, 4].includes(speed) ? speed : 1;
+    this.eclipseLastTick = performance.now();
+    this.render();
+  }
+
+  setEclipseImpact(impact) {
+    const eclipse = this.state.lab?.eclipse;
+    const impacts = eclipse ? ECLIPSE_SIMULATIONS[eclipse.type].impacts : null;
+    if (!eclipse || !impacts?.[impact]) return;
+    eclipse.impact = impact;
+    this.render();
+  }
+
+  exitEclipse() {
+    if (!this.state.lab?.eclipse) return;
+    this.stopEclipseTimer();
+    this.scene.endEclipse?.();
+    this.state.lab.eclipse = null;
+    this.focusExplorerObject('earth');
+  }
+
+  startEclipseTimer() {
+    this.stopEclipseTimer();
+    this.eclipseLastTick = performance.now();
+    this.eclipseTimer = window.setInterval(() => {
+      const eclipse = this.state.lab?.eclipse;
+      if (!eclipse || !eclipse.playing) return;
+      const now = performance.now();
+      const elapsed = Math.min(250, now - this.eclipseLastTick);
+      this.eclipseLastTick = now;
+      eclipse.progress = Math.min(1, eclipse.progress + (elapsed / 100000) * eclipse.speed);
+      const phaseIndex = this.getEclipsePhaseIndex(eclipse.type, eclipse.progress);
+      const phaseChanged = phaseIndex !== eclipse.phaseIndex;
+      eclipse.phaseIndex = phaseIndex;
+      if (eclipse.progress >= 1) eclipse.playing = false;
+      this.scene.setEclipseProgress(eclipse.type, eclipse.progress);
+      if (phaseChanged || eclipse.progress >= 1) this.render();
+      else this.ui.updateEclipseRuntime?.(this.snapshot());
+    }, 80);
+  }
+
+  stopEclipseTimer() {
+    if (this.eclipseTimer) window.clearInterval(this.eclipseTimer);
+    this.eclipseTimer = null;
+  }
+
+  getEclipsePhaseIndex(type, progress) {
+    const phases = ECLIPSE_SIMULATIONS[type]?.phases ?? [];
+    const index = phases.findIndex((phase) => progress >= phase.from && progress < phase.to);
+    return index < 0 ? Math.max(0, phases.length - 1) : index;
+  }
+
   checkMission() {
     const lab = this.state.lab;
     const mission = LAB_MISSIONS.find((item) => item.id === lab?.missionId);
@@ -461,6 +586,8 @@ export class AppController {
   }
 
   openChallenge() {
+    this.stopEclipseTimer();
+    this.scene.endEclipse?.();
     this.state.view = 'challenge-setup';
     this.state.overlay = null;
     this.state.inspectedKey = null;
@@ -611,7 +738,8 @@ export class AppController {
   }
 
   handleEscape() {
-    if (this.state.inspectedKey) this.closeInspection();
+    if (this.state.view === 'lab' && this.state.lab?.phase === 'eclipse') this.exitEclipse();
+    else if (this.state.inspectedKey) this.closeInspection();
     else if (this.state.overlay) this.closeOverlay();
     else if (this.state.view !== 'menu') this.openOverlay('pause');
   }

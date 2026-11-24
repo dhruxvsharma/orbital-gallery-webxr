@@ -27,6 +27,7 @@ export class MuseumScene {
       distanceOrigin: 'earth',
       distanceTarget: 'sun',
     };
+    this.eclipse = { active: false, type: null, progress: 0 };
     this.orbitGuides = new Map();
     this.bodyLabels = new Map();
 
@@ -100,6 +101,47 @@ export class MuseumScene {
     this.addDeepSpaceBackdrop();
     this.addOrbitGuides();
     this.addMeasurementOverlay();
+    this.addEclipseLaboratory();
+  }
+
+  addEclipseLaboratory() {
+    const group = new THREE.Group();
+    group.name = 'eclipse-laboratory';
+    group.visible = false;
+    const penumbra = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.9, 0.42, 1, 48, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x6d89b8, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false }),
+    );
+    const umbra = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.045, 1, 48, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x111827, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+    );
+    const shadowSpot = new THREE.Mesh(
+      new THREE.CircleGeometry(0.42, 64),
+      new THREE.MeshBasicMaterial({ color: 0x01030a, transparent: true, opacity: 0.72, depthWrite: false, toneMapped: false }),
+    );
+    const penumbraSpot = new THREE.Mesh(
+      new THREE.RingGeometry(0.42, 0.82, 64),
+      new THREE.MeshBasicMaterial({ color: 0x263752, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+    );
+    const corona = new THREE.Mesh(
+      new THREE.RingGeometry(0.48, 0.72, 96),
+      new THREE.MeshBasicMaterial({ color: 0xffe4a8, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false }),
+    );
+    const redGlow = new THREE.Mesh(
+      new THREE.SphereGeometry(0.58, 48, 32),
+      new THREE.MeshBasicMaterial({ color: 0xd65b3f, transparent: true, opacity: 0, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending, toneMapped: false }),
+    );
+    const trackGeometry = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-0.7, 2.85, 1.1),
+      new THREE.Vector3(-0.7, 1.6, 1.1),
+      new THREE.Vector3(-0.7, 0.35, 1.1),
+    ]);
+    const moonTrack = new THREE.Line(trackGeometry, new THREE.LineDashedMaterial({ color: 0x73c7ff, dashSize: 0.12, gapSize: 0.09, transparent: true, opacity: 0.48, toneMapped: false }));
+    moonTrack.computeLineDistances();
+    group.add(penumbra, umbra, shadowSpot, penumbraSpot, corona, redGlow, moonTrack);
+    this.eclipseVisuals = { group, penumbra, umbra, shadowSpot, penumbraSpot, corona, redGlow, moonTrack };
+    this.scene.add(group);
   }
 
   addOrbitGuides() {
@@ -405,6 +447,7 @@ export class MuseumScene {
   }
 
   setMenuCollection(keys) {
+    this.endEclipse();
     this.explorer.active = false;
     this.explorer.overview = false;
     this.setEnvironment('menu');
@@ -441,6 +484,7 @@ export class MuseumScene {
   }
 
   setCollection(keys, { offsetX = 0 } = {}) {
+    this.endEclipse();
     this.explorer.active = false;
     this.explorer.overview = false;
     this.setEnvironment('museum');
@@ -472,6 +516,7 @@ export class MuseumScene {
   }
 
   setExplorerOverview({ lens = this.explorer.lens, timeScale = this.explorer.timeScale, overlays = this.explorer.overlays } = {}) {
+    this.endEclipse();
     this.closeInspection(false);
     this.explorer.active = true;
     this.explorer.overview = true;
@@ -561,7 +606,103 @@ export class MuseumScene {
     this.explorer.timeScale = Math.max(0, Math.min(2.5, Number(value) || 0));
   }
 
+  startEclipse(type) {
+    if (!['solar', 'lunar'].includes(type) || !this.eclipseVisuals) return;
+    this.closeInspection(false);
+    this.eclipse = { active: true, type, progress: 0 };
+    this.explorer.active = true;
+    this.explorer.overview = false;
+    this.inspectedKey = null;
+    this.setEnvironment('deepSpace');
+    this.activeKeys = ['earth'];
+    this.controls.enabled = true;
+    this.controls.enablePan = false;
+    this.controls.minDistance = 7;
+    this.controls.maxDistance = 17;
+    this.controls.minAzimuthAngle = -0.72;
+    this.controls.maxAzimuthAngle = 0.72;
+    this.controls.minPolarAngle = Math.PI * 0.27;
+    this.controls.maxPolarAngle = Math.PI * 0.64;
+    this.positionEclipseCamera();
+    this.controls.target.set(type === 'solar' ? 0.6 : 0.1, 1.55, 0.7);
+    this.controls.update();
+    this.orbitGuides.forEach((guide) => { guide.visible = false; });
+    this.bodyLabels.forEach((label) => { label.visible = false; });
+    if (this.measurement) this.measurement.group.visible = false;
+    this.objects.forEach((object, key) => {
+      object.visible = ['sun', 'earth', 'moon'].includes(key);
+      this.pedestals.get(key).visible = false;
+      object.userData.moonMarkers.visible = false;
+    });
+    this.eclipseVisuals.group.visible = true;
+    this.setEclipseProgress(type, 0);
+  }
+
+  setEclipseProgress(type, progress) {
+    if (!this.eclipse.active || this.eclipse.type !== type || !this.eclipseVisuals) return;
+    const t = THREE.MathUtils.clamp(Number(progress) || 0, 0, 1);
+    this.eclipse.progress = t;
+    const sun = this.objects.get('sun');
+    const earth = this.objects.get('earth');
+    const moon = this.objects.get('moon');
+    if (!sun || !earth || !moon) return;
+    const crossing = (0.5 - t) * 2.45;
+    const alignment = 1 - Math.min(1, Math.abs(t - 0.5) / 0.38);
+    const totality = 1 - Math.min(1, Math.abs(t - 0.5) / 0.085);
+    const visuals = this.eclipseVisuals;
+    if (type === 'solar') {
+      sun.userData.targetPosition.set(-4.65, 1.58, -1.25);
+      sun.userData.targetScale = 0.9;
+      earth.userData.targetPosition.set(2.05, 1.58, 0.78);
+      earth.userData.targetScale = 1.52;
+      moon.userData.targetPosition.set(-0.35, 1.58 + crossing, 1.12);
+      moon.userData.targetScale = 0.64;
+      const shadowTarget = new THREE.Vector3(2.05, 1.58 + crossing * 0.34, 1.47);
+      placeCylinderBetween(visuals.penumbra, moon.userData.targetPosition, shadowTarget, 1.05);
+      placeCylinderBetween(visuals.umbra, moon.userData.targetPosition, shadowTarget, 1.02);
+      visuals.shadowSpot.position.copy(shadowTarget);
+      visuals.penumbraSpot.position.copy(shadowTarget).add(new THREE.Vector3(0, 0, -0.006));
+      visuals.shadowSpot.material.opacity = 0.76 * alignment;
+      visuals.penumbraSpot.material.opacity = 0.3 * alignment;
+      visuals.shadowSpot.visible = alignment > 0.02;
+      visuals.penumbraSpot.visible = alignment > 0.02;
+      visuals.corona.position.copy(moon.userData.targetPosition).add(new THREE.Vector3(0, 0, 0.08));
+      visuals.corona.scale.setScalar(1 + totality * 0.28);
+      visuals.corona.material.opacity = totality * 0.9;
+      visuals.corona.visible = totality > 0.01;
+      visuals.redGlow.visible = false;
+      visuals.moonTrack.position.x = 0.35;
+    } else {
+      sun.userData.targetPosition.set(-4.8, 1.58, -1.35);
+      sun.userData.targetScale = 0.88;
+      earth.userData.targetPosition.set(-0.55, 1.58, 0.55);
+      earth.userData.targetScale = 1.4;
+      moon.userData.targetPosition.set(2.72, 1.58 + crossing, 1.05);
+      moon.userData.targetScale = 0.84;
+      placeCylinderBetween(visuals.penumbra, earth.userData.targetPosition, moon.userData.targetPosition, 1.16);
+      placeCylinderBetween(visuals.umbra, earth.userData.targetPosition, moon.userData.targetPosition, 1.1);
+      visuals.shadowSpot.visible = false;
+      visuals.penumbraSpot.visible = false;
+      visuals.corona.visible = false;
+      visuals.redGlow.position.copy(moon.userData.targetPosition);
+      visuals.redGlow.scale.setScalar(0.9 + totality * 0.16);
+      visuals.redGlow.material.opacity = totality * 0.68;
+      visuals.redGlow.visible = alignment > 0.18;
+      visuals.moonTrack.position.x = 3.42;
+    }
+    visuals.moonTrack.visible = true;
+    visuals.penumbra.material.opacity = 0.08 + alignment * 0.11;
+    visuals.umbra.material.opacity = 0.48 + alignment * 0.3;
+  }
+
+  endEclipse() {
+    if (!this.eclipseVisuals) return;
+    this.eclipse = { active: false, type: null, progress: 0 };
+    this.eclipseVisuals.group.visible = false;
+  }
+
   focusExplorerObject(key) {
+    this.endEclipse();
     if (!this.objects.has(key)) return;
     this.explorer.active = true;
     this.explorer.overview = false;
@@ -588,6 +729,7 @@ export class MuseumScene {
   }
 
   compareExplorerObjects(firstKey, secondKey) {
+    this.endEclipse();
     this.explorer.active = true;
     this.explorer.overview = false;
     this.inspectedKey = secondKey;
@@ -788,7 +930,10 @@ export class MuseumScene {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
-    if (this.explorer.active && this.explorer.overview) {
+    if (this.eclipse.active) {
+      this.positionEclipseCamera();
+      this.controls.update();
+    } else if (this.explorer.active && this.explorer.overview) {
       this.positionExplorerCamera();
       this.controls.update();
     }
@@ -799,6 +944,13 @@ export class MuseumScene {
     if (aspect < 0.7) this.camera.position.set(0, 23, 34);
     else if (aspect < 1) this.camera.position.set(0, 17, 26);
     else this.camera.position.set(0, 12.8, 20.5);
+  }
+
+  positionEclipseCamera() {
+    const aspect = this.camera.aspect || 1;
+    if (aspect < 0.7) this.camera.position.set(0, 5.8, 14.8);
+    else if (aspect < 1) this.camera.position.set(0, 4.7, 13.4);
+    else this.camera.position.set(0, 3.65, 11.6);
   }
 
   updateExplorerOverlays() {
@@ -893,7 +1045,7 @@ export class MuseumScene {
       const scale = object.userData.targetScale;
       object.scale.lerp(new THREE.Vector3(scale, scale, scale), 0.075);
       if (object.userData.moonMarkers?.visible) object.userData.moonMarkers.rotation.y += delta * 0.45;
-      if (!this.inspectedKey) object.position.y = object.userData.targetPosition.y + Math.sin(elapsed * 0.75 + object.userData.floatOffset) * 0.045;
+      if (!this.inspectedKey && !this.eclipse.active) object.position.y = object.userData.targetPosition.y + Math.sin(elapsed * 0.75 + object.userData.floatOffset) * 0.045;
     });
     this.updateExplorerOverlays();
     this.pedestals.forEach((pedestal) => {
@@ -922,6 +1074,15 @@ function collisionSafeCentres(keys, gap = 0.5) {
   }
   const midpoint = (centres[0] + centres[centres.length - 1]) / 2;
   return centres.map((value) => value - midpoint);
+}
+
+function placeCylinderBetween(mesh, start, end, lengthScale = 1) {
+  const midpoint = start.clone().lerp(end, 0.5);
+  const direction = end.clone().sub(start);
+  const length = Math.max(0.001, direction.length() * lengthScale);
+  mesh.position.copy(midpoint);
+  mesh.scale.set(1, length, 1);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
 }
 
 function roundRect(context, x, y, width, height, radius) {

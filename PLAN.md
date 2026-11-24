@@ -1,6 +1,6 @@
 # Orbital Gallery V2 planning draft
 
-Status: V2.5 is implemented and verified locally. Mission Control uses a centred collision-safe planetary composition and bottom mode dock; route cards remain clear of the live scene; Guided Tour combines verified narration with hotspots, manipulation controls, and knowledge pulses; Challenge planet selections reliably answer and/or open a compact right rail without covering the scene; and Enter VR now uses a capability-aware preflight. Physical Meta Quest verification remains hardware-pending.
+Status: V2.6 is implemented and verified locally. Solar System Explorer now includes research-backed Solar Eclipse and Lunar Eclipse laboratories with focused 3D alignment scenes, timeline and speed controls, phase progression, impact channels, and responsive scene-first layouts. The V2.5 Mission Control, Guided Tour, Challenge, and WebXR flows remain intact. Physical Meta Quest verification remains hardware-pending.
 
 Summary: Evolve the browser-first museum into a replayable experience with a post-loader main menu, clearly differentiated modes, shared progress/session state, and a presentation-safe route into every activity. Keep V2 narrow enough to polish for assessment while preserving the existing browser controls and future Meta Quest/WebXR boundary.
 
@@ -230,3 +230,47 @@ Implementation result:
 - Enter VR reports secure-context, WebXR API, and immersive-session readiness before launch and retains a complete desktop fallback.
 - Desktop and 390×844 layouts were visually checked with zero runtime errors. The three supplied-model GLTF material-extension warnings remain non-fatal.
 - Production build and ZIP packaging passed. Physical Meta Quest validation remains the only hardware-dependent item.
+
+## V2.6 — Earth eclipse laboratory (implemented and verified locally)
+
+Summary: Add Solar Eclipse and Lunar Eclipse as dedicated phenomena inside Solar System Explorer. Both experiences use a focused Earth–Moon–Sun laboratory with a scrub-able timeline, playback speed, phase labels, shadow geometry, and research-backed impact readouts while preserving the existing Explorer overview and planet dossier flow.
+
+Context: Explorer state currently owns `overview`, `focused`, and `compare` phases in `src/app.js`; `src/scene.js` owns the heliocentric layout and focused-world staging; and `src/ui.js` derives the left overview HUD plus the right world dossier. Earth already has the Moon model and a dedicated dossier, but there is no phenomenon lifecycle or scene mode. NASA describes solar eclipses as the Moon’s umbral and penumbral shadows crossing Earth, and lunar eclipses as the Moon crossing Earth’s penumbra and umbra. NASA research also supports localized solar-eclipse cooling and ionospheric/radio effects, plus rapid lunar-surface cooling and red atmospheric refraction during lunar eclipses.
+
+System Impact: `state.lab` remains authoritative and gains a single `eclipse` object only while `phase === 'eclipse'`. It owns eclipse type, normalized progress, play/pause state, speed, selected impact layer, and current phase. `src/scene.js` receives that derived state and owns only spatial/visual presentation. Returning to Earth or the system disposes the eclipse scene and restores prior Explorer settings, preventing simulation state from leaking into Guided Tour, Challenge, or WebXR.
+
+Approach: Expose both simulations in two places: a compact Phenomena section in the Explorer overview and contextual actions in Earth’s dossier. Entering either action hides unrelated planets, keeps Earth as the visual anchor, and stages the Sun and Moon only as required to explain the alignment. The solar experience follows the Moon’s shadow across Earth; the lunar experience follows the Moon through Earth’s shadow. The timeline is an explanatory compressed model, not an ephemeris or prediction tool, and the interface says so explicitly.
+
+Changes:
+
+- `src/data.js` — add research-backed eclipse phase definitions, impact channels, explanatory copy, timing labels, and NASA source links.
+- `src/app.js` — add `startEclipse`, play/pause, seek, speed, impact-layer selection, replay, and exit transitions under Explorer state.
+- `src/scene.js` — add a reusable eclipse laboratory group with Sun/Earth/Moon staging, umbra and penumbra cones, animated alignment, solar shadow sweep, lunar red-light treatment, and deterministic progress updates.
+- `src/ui.js` — add the Explorer Phenomena controls, Earth dossier actions, compact simulation HUD, timeline, phase strip, speed controls, impact readouts, and return actions.
+- `src/styles.css` — add responsive, scene-first eclipse controls that preserve the central 3D model and keep educational content in narrow side rails.
+- `README.md` — document the two simulations, scientific scope, controls, and limitation that the compressed visualization is not a date/location eclipse predictor.
+
+Verification:
+
+- Enter both simulations from the Explorer overview and from Earth’s dossier; confirm unrelated planets disappear and Earth remains the visual anchor.
+- Exercise play, pause, replay, scrub, 0.5×/1×/2×/4× speed, impact selection, and return-to-Earth/system transitions.
+- Verify solar phase progression, umbra/penumbra labels, totality/corona moment, localized impact copy, and solar-viewing safety note.
+- Verify lunar penumbral/partial/total phases, red totality treatment, thermal readout, and Earth-shadow geometry.
+- Verify desktop and 390×844 layouts, reduced motion, keyboard/touch controls, mode cleanup, zero runtime errors, and production build.
+- Complete physical Meta Quest comfort and controller testing later; browser interaction remains the immediate acceptance target.
+
+Research basis:
+
+- NASA Eclipse Geometry: https://science.nasa.gov/eclipses/geometry/
+- NASA Eclipses and the Moon: https://science.nasa.gov/Moon/eclipses/
+- NASA upper-atmosphere impacts: https://science.nasa.gov/solar-system/skywatching/eclipses/solar-eclipses/the-impact-of-solar-eclipses-on-the-structure-and-dynamics-of-earths-upper-atmosphere/
+- NASA lunar thermal observations: https://ntrs.nasa.gov/api/citations/20230010150/downloads/montanaro_TIRS_eclipse_SPIE_12686.pdf
+
+Implementation result:
+
+- Solar Eclipse and Lunar Eclipse can be launched from both the Explorer overview and Earth's dossier.
+- Each lab isolates the Sun–Earth–Moon alignment, preserves the 3D scene as the visual focus, and keeps science content in compact left and right rails.
+- Play, pause, replay, timeline scrubbing, 0.5×/1×/2×/4× speed, phase progression, impact tabs, safety/scope notes, and return transitions are implemented.
+- Solar totality reaches the corona and 100% modeled shadow effect; lunar totality reaches the red-light treatment and 100% modeled shadow effect.
+- Desktop and 390×844 layouts were visually verified in Chrome with zero runtime errors. The three existing non-fatal GLTF material-extension warnings remain.
+- Production build passes. Physical Meta Quest validation remains hardware-dependent.
