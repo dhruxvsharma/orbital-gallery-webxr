@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { EXPLORER_DATA, OBJECTS, OBJECT_KEYS, PLANET_KEYS } from './data.js';
 
 export class MuseumScene {
@@ -13,6 +16,7 @@ export class MuseumScene {
     this.pointer = new THREE.Vector2();
     this.raycaster = new THREE.Raycaster();
     this.clock = new THREE.Clock();
+    this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     this.focusedKey = 'earth';
     this.inspectedKey = null;
     this.pointerState = null;
@@ -45,6 +49,12 @@ export class MuseumScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.xr.enabled = true;
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.1, 0.64, 0.96);
+    this.composer.addPass(this.renderPass);
+    this.composer.addPass(this.bloomPass);
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.target.set(0, 1.45, 0);
@@ -63,17 +73,24 @@ export class MuseumScene {
   }
 
   buildEnvironment() {
-    this.scene.add(new THREE.HemisphereLight(0x9bc8ff, 0x050713, 1.55));
+    this.hemisphereLight = new THREE.HemisphereLight(0x9bc8ff, 0x050713, 1.55);
+    this.scene.add(this.hemisphereLight);
     const keyLight = new THREE.DirectionalLight(0xffdfb0, 4);
     keyLight.position.set(1, 7, 5);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
+    this.keyLight = keyLight;
     this.scene.add(keyLight);
     const blue = new THREE.PointLight(0x397dff, 42, 20, 2);
     blue.position.set(-5, 3, 1);
     const violet = new THREE.PointLight(0x9b5cff, 32, 18, 2);
     violet.position.set(5, 4, -1);
-    this.scene.add(blue, violet);
+    this.blueLight = blue;
+    this.violetLight = violet;
+    this.eclipseSunLight = new THREE.PointLight(0xffb74f, 0, 26, 1.45);
+    this.eclipseRimLight = new THREE.PointLight(0x6eb6ff, 0, 14, 1.8);
+    this.eclipseRimLight.position.set(1.8, 4.4, 7.2);
+    this.scene.add(blue, violet, this.eclipseSunLight, this.eclipseRimLight);
 
     this.museumEnvironment = new THREE.Group();
     this.museumEnvironment.name = 'museum-environment';
@@ -132,6 +149,40 @@ export class MuseumScene {
       new THREE.SphereGeometry(0.58, 48, 32),
       new THREE.MeshBasicMaterial({ color: 0xd65b3f, transparent: true, opacity: 0, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending, toneMapped: false }),
     );
+    const sunGlowInner = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: createRadialGlowTexture('rgba(255,250,224,1)', 'rgba(255,184,74,.44)', 'rgba(255,135,38,0)'),
+      color: 0xffe1a0, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+    }));
+    const sunGlowOuter = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: createRadialGlowTexture('rgba(255,233,173,.78)', 'rgba(255,154,48,.16)', 'rgba(255,120,20,0)'),
+      color: 0xffaa45, transparent: true, opacity: 0.62, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+    }));
+    sunGlowInner.scale.setScalar(4.4);
+    sunGlowOuter.scale.setScalar(8.2);
+    sunGlowInner.renderOrder = -3;
+    sunGlowOuter.renderOrder = -4;
+
+    const earthShade = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 40), createTerminatorMaterial(0.78));
+    const moonShade = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), createTerminatorMaterial(0.84));
+    earthShade.renderOrder = 8;
+    moonShade.renderOrder = 8;
+    const earthAtmosphere = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 40), createAtmosphereMaterial());
+    earthAtmosphere.renderOrder = 9;
+
+    const dustCount = 460;
+    const dustPositions = new Float32Array(dustCount * 3);
+    for (let index = 0; index < dustCount; index += 1) {
+      const depth = THREE.MathUtils.randFloatSpread(18);
+      dustPositions[index * 3] = THREE.MathUtils.randFloatSpread(19) + depth * 0.22;
+      dustPositions[index * 3 + 1] = THREE.MathUtils.randFloatSpread(9) + 2.2;
+      dustPositions[index * 3 + 2] = depth;
+    }
+    const dustGeometry = new THREE.BufferGeometry();
+    dustGeometry.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+    const depthDust = new THREE.Points(dustGeometry, new THREE.PointsMaterial({
+      color: 0xffd18a, size: 0.032, sizeAttenuation: true, transparent: true, opacity: 0.42,
+      depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+    }));
     const trackGeometry = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(-0.7, 2.85, 1.1),
       new THREE.Vector3(-0.7, 1.6, 1.1),
@@ -139,8 +190,14 @@ export class MuseumScene {
     ]);
     const moonTrack = new THREE.Line(trackGeometry, new THREE.LineDashedMaterial({ color: 0x73c7ff, dashSize: 0.12, gapSize: 0.09, transparent: true, opacity: 0.48, toneMapped: false }));
     moonTrack.computeLineDistances();
-    group.add(penumbra, umbra, shadowSpot, penumbraSpot, corona, redGlow, moonTrack);
-    this.eclipseVisuals = { group, penumbra, umbra, shadowSpot, penumbraSpot, corona, redGlow, moonTrack };
+    group.add(
+      depthDust, sunGlowOuter, sunGlowInner, penumbra, umbra, shadowSpot, penumbraSpot,
+      corona, redGlow, earthShade, moonShade, earthAtmosphere, moonTrack,
+    );
+    this.eclipseVisuals = {
+      group, penumbra, umbra, shadowSpot, penumbraSpot, corona, redGlow, moonTrack,
+      sunGlowInner, sunGlowOuter, earthShade, moonShade, earthAtmosphere, depthDust,
+    };
     this.scene.add(group);
   }
 
@@ -614,6 +671,16 @@ export class MuseumScene {
     this.explorer.overview = false;
     this.inspectedKey = null;
     this.setEnvironment('deepSpace');
+    this.hemisphereLight.intensity = 0.24;
+    this.keyLight.intensity = 0.48;
+    this.blueLight.intensity = 4.5;
+    this.violetLight.intensity = 2.8;
+    this.eclipseSunLight.intensity = type === 'solar' ? 118 : 92;
+    this.eclipseRimLight.intensity = type === 'solar' ? 7.5 : 10;
+    this.renderer.toneMappingExposure = type === 'solar' ? 1.04 : 0.96;
+    this.bloomPass.strength = type === 'solar' ? 0.56 : 0.34;
+    this.bloomPass.radius = type === 'solar' ? 0.72 : 0.62;
+    this.bloomPass.threshold = type === 'solar' ? 0.94 : 0.96;
     this.activeKeys = ['earth'];
     this.controls.enabled = true;
     this.controls.enablePan = false;
@@ -624,7 +691,7 @@ export class MuseumScene {
     this.controls.minPolarAngle = Math.PI * 0.27;
     this.controls.maxPolarAngle = Math.PI * 0.64;
     this.positionEclipseCamera();
-    this.controls.target.set(type === 'solar' ? 0.6 : 0.1, 1.55, 0.7);
+    this.controls.target.set(type === 'solar' ? 0.35 : 0.05, 1.5, 0.35);
     this.controls.update();
     this.orbitGuides.forEach((guide) => { guide.visible = false; });
     this.bodyLabels.forEach((label) => { label.visible = false; });
@@ -651,13 +718,13 @@ export class MuseumScene {
     const totality = 1 - Math.min(1, Math.abs(t - 0.5) / 0.085);
     const visuals = this.eclipseVisuals;
     if (type === 'solar') {
-      sun.userData.targetPosition.set(-4.65, 1.58, -1.25);
-      sun.userData.targetScale = 0.9;
-      earth.userData.targetPosition.set(2.05, 1.58, 0.78);
-      earth.userData.targetScale = 1.52;
-      moon.userData.targetPosition.set(-0.35, 1.58 + crossing, 1.12);
-      moon.userData.targetScale = 0.64;
-      const shadowTarget = new THREE.Vector3(2.05, 1.58 + crossing * 0.34, 1.47);
+      sun.userData.targetPosition.set(-3.25, 2.15, -2.7);
+      sun.userData.targetScale = 1.12;
+      earth.userData.targetPosition.set(2.2, 1.32, 1.28);
+      earth.userData.targetScale = 1.72;
+      moon.userData.targetPosition.set(-0.42, 1.68 + crossing, 0.28);
+      moon.userData.targetScale = 0.74;
+      const shadowTarget = new THREE.Vector3(2.2, 1.32 + crossing * 0.31, 1.93);
       placeCylinderBetween(visuals.penumbra, moon.userData.targetPosition, shadowTarget, 1.05);
       placeCylinderBetween(visuals.umbra, moon.userData.targetPosition, shadowTarget, 1.02);
       visuals.shadowSpot.position.copy(shadowTarget);
@@ -666,39 +733,80 @@ export class MuseumScene {
       visuals.penumbraSpot.material.opacity = 0.3 * alignment;
       visuals.shadowSpot.visible = alignment > 0.02;
       visuals.penumbraSpot.visible = alignment > 0.02;
-      visuals.corona.position.copy(moon.userData.targetPosition).add(new THREE.Vector3(0, 0, 0.08));
-      visuals.corona.scale.setScalar(1 + totality * 0.28);
-      visuals.corona.material.opacity = totality * 0.9;
+      visuals.corona.position.copy(sun.userData.targetPosition).add(new THREE.Vector3(0, 0, 0.12));
+      visuals.corona.scale.setScalar(1.85 + totality * 0.38);
+      visuals.corona.material.opacity = 0.08 + totality * 0.48;
       visuals.corona.visible = totality > 0.01;
       visuals.redGlow.visible = false;
       visuals.moonTrack.position.x = 0.35;
     } else {
-      sun.userData.targetPosition.set(-4.8, 1.58, -1.35);
-      sun.userData.targetScale = 0.88;
-      earth.userData.targetPosition.set(-0.55, 1.58, 0.55);
-      earth.userData.targetScale = 1.4;
-      moon.userData.targetPosition.set(2.72, 1.58 + crossing, 1.05);
-      moon.userData.targetScale = 0.84;
+      sun.userData.targetPosition.set(-3.65, 2.2, -3.05);
+      sun.userData.targetScale = 1.02;
+      earth.userData.targetPosition.set(-0.48, 1.48, 0.18);
+      earth.userData.targetScale = 1.58;
+      moon.userData.targetPosition.set(2.82, 1.58 + crossing, 1.72);
+      moon.userData.targetScale = 0.94;
       placeCylinderBetween(visuals.penumbra, earth.userData.targetPosition, moon.userData.targetPosition, 1.16);
       placeCylinderBetween(visuals.umbra, earth.userData.targetPosition, moon.userData.targetPosition, 1.1);
       visuals.shadowSpot.visible = false;
       visuals.penumbraSpot.visible = false;
       visuals.corona.visible = false;
       visuals.redGlow.position.copy(moon.userData.targetPosition);
-      visuals.redGlow.scale.setScalar(0.9 + totality * 0.16);
-      visuals.redGlow.material.opacity = totality * 0.68;
+      visuals.redGlow.scale.setScalar(0.98 + totality * 0.12);
+      visuals.redGlow.material.opacity = totality * 0.2;
       visuals.redGlow.visible = alignment > 0.18;
       visuals.moonTrack.position.x = 3.42;
     }
+    const earthRadius = OBJECTS.earth.displaySize * earth.userData.targetScale * 0.505;
+    const moonRadius = OBJECTS.moon.displaySize * moon.userData.targetScale * 0.51;
+    const earthLightDirection = sun.userData.targetPosition.clone().sub(earth.userData.targetPosition).normalize();
+    const moonLightDirection = sun.userData.targetPosition.clone().sub(moon.userData.targetPosition).normalize();
+    visuals.earthShade.position.copy(earth.userData.targetPosition);
+    visuals.earthShade.scale.setScalar(earthRadius);
+    visuals.earthShade.material.uniforms.lightDirection.value.copy(earthLightDirection);
+    visuals.earthShade.material.uniforms.strength.value = type === 'solar' ? 0.8 : 0.86;
+    visuals.earthShade.material.uniforms.coverage.value = 0;
+    visuals.earthShade.material.uniforms.shadowColor.value.setRGB(0.006, 0.012, 0.027);
+    visuals.moonShade.position.copy(moon.userData.targetPosition);
+    visuals.moonShade.scale.setScalar(moonRadius);
+    visuals.moonShade.material.uniforms.lightDirection.value.copy(moonLightDirection);
+    visuals.moonShade.material.uniforms.strength.value = type === 'lunar' ? 0.78 : 0.84;
+    visuals.moonShade.material.uniforms.coverage.value = type === 'lunar' ? alignment * 0.94 : 0;
+    visuals.moonShade.material.uniforms.shadowColor.value.setRGB(
+      type === 'lunar' ? 0.24 * alignment + 0.006 : 0.006,
+      type === 'lunar' ? 0.032 * alignment + 0.012 : 0.012,
+      type === 'lunar' ? 0.012 * alignment + 0.027 : 0.027,
+    );
+    visuals.earthAtmosphere.position.copy(earth.userData.targetPosition);
+    visuals.earthAtmosphere.scale.setScalar(earthRadius * 1.055);
+    visuals.earthAtmosphere.material.uniforms.lightDirection.value.copy(earthLightDirection);
+    visuals.earthAtmosphere.material.uniforms.intensity.value = 0.52 + alignment * 0.28;
+    visuals.sunGlowInner.position.copy(sun.userData.targetPosition);
+    visuals.sunGlowOuter.position.copy(sun.userData.targetPosition);
+    visuals.sunGlowInner.scale.setScalar(4.7 + totality * 0.75);
+    visuals.sunGlowOuter.scale.setScalar(8.4 + totality * 1.6);
+    visuals.sunGlowInner.material.opacity = type === 'solar' ? 0.82 + totality * 0.18 : 0.72;
+    visuals.sunGlowOuter.material.opacity = type === 'solar' ? 0.46 + totality * 0.22 : 0.34;
+    this.eclipseSunLight.position.copy(sun.userData.targetPosition);
+    this.eclipseSunLight.intensity = (type === 'solar' ? 110 : 86) + totality * 24;
     visuals.moonTrack.visible = true;
-    visuals.penumbra.material.opacity = 0.08 + alignment * 0.11;
-    visuals.umbra.material.opacity = 0.48 + alignment * 0.3;
+    visuals.penumbra.material.opacity = 0.045 + alignment * 0.09;
+    visuals.umbra.material.opacity = 0.2 + alignment * 0.26;
   }
 
   endEclipse() {
     if (!this.eclipseVisuals) return;
     this.eclipse = { active: false, type: null, progress: 0 };
     this.eclipseVisuals.group.visible = false;
+    this.hemisphereLight.intensity = 1.55;
+    this.keyLight.intensity = 4;
+    this.blueLight.intensity = 42;
+    this.violetLight.intensity = 32;
+    this.eclipseSunLight.intensity = 0;
+    this.eclipseRimLight.intensity = 0;
+    this.bloomPass.strength = 0.1;
+    this.bloomPass.radius = 0.64;
+    this.bloomPass.threshold = 0.96;
   }
 
   focusExplorerObject(key) {
@@ -930,6 +1038,7 @@ export class MuseumScene {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
+    this.composer.setSize(width, height);
     if (this.eclipse.active) {
       this.positionEclipseCamera();
       this.controls.update();
@@ -948,9 +1057,9 @@ export class MuseumScene {
 
   positionEclipseCamera() {
     const aspect = this.camera.aspect || 1;
-    if (aspect < 0.7) this.camera.position.set(0, 5.8, 14.8);
-    else if (aspect < 1) this.camera.position.set(0, 4.7, 13.4);
-    else this.camera.position.set(0, 3.65, 11.6);
+    if (aspect < 0.7) this.camera.position.set(0.45, 6.2, 15.6);
+    else if (aspect < 1) this.camera.position.set(0.6, 5.05, 14.2);
+    else this.camera.position.set(0.75, 4.15, 12.65);
   }
 
   updateExplorerOverlays() {
@@ -1047,12 +1156,43 @@ export class MuseumScene {
       if (object.userData.moonMarkers?.visible) object.userData.moonMarkers.rotation.y += delta * 0.45;
       if (!this.inspectedKey && !this.eclipse.active) object.position.y = object.userData.targetPosition.y + Math.sin(elapsed * 0.75 + object.userData.floatOffset) * 0.045;
     });
+    if (this.eclipse.active && this.eclipseVisuals) {
+      const sun = this.objects.get('sun');
+      const earth = this.objects.get('earth');
+      const moon = this.objects.get('moon');
+      const visuals = this.eclipseVisuals;
+      if (sun && earth && moon) {
+        const earthRadius = OBJECTS.earth.displaySize * earth.scale.x * 0.505;
+        const moonRadius = OBJECTS.moon.displaySize * moon.scale.x * 0.51;
+        const earthLightDirection = sun.position.clone().sub(earth.position).normalize();
+        const moonLightDirection = sun.position.clone().sub(moon.position).normalize();
+        visuals.earthShade.position.copy(earth.position);
+        visuals.earthShade.scale.setScalar(earthRadius);
+        visuals.earthShade.material.uniforms.lightDirection.value.copy(earthLightDirection);
+        visuals.moonShade.position.copy(moon.position);
+        visuals.moonShade.scale.setScalar(moonRadius);
+        visuals.moonShade.material.uniforms.lightDirection.value.copy(moonLightDirection);
+        visuals.earthAtmosphere.position.copy(earth.position);
+        visuals.earthAtmosphere.scale.setScalar(earthRadius * 1.055);
+        visuals.earthAtmosphere.material.uniforms.lightDirection.value.copy(earthLightDirection);
+        visuals.sunGlowInner.position.copy(sun.position);
+        visuals.sunGlowOuter.position.copy(sun.position);
+        this.eclipseSunLight.position.copy(sun.position);
+        if (this.eclipse.type === 'solar') visuals.corona.position.copy(sun.position).add(new THREE.Vector3(0, 0, 0.12));
+        if (this.eclipse.type === 'lunar') visuals.redGlow.position.copy(moon.position);
+      }
+      if (!this.reducedMotion) {
+        visuals.depthDust.rotation.y += delta * 0.006;
+        visuals.depthDust.rotation.x = Math.sin(elapsed * 0.035) * 0.025;
+      }
+    }
     this.updateExplorerOverlays();
     this.pedestals.forEach((pedestal) => {
       if (!pedestal.visible) return;
       pedestal.userData.ring.material.opacity = 0.78 + Math.sin(elapsed * 2 + pedestal.position.x) * 0.18;
     });
-    this.renderer.render(this.scene, this.camera);
+    if (this.renderer.xr.isPresenting) this.renderer.render(this.scene, this.camera);
+    else this.composer.render();
   };
 
   start() {
@@ -1083,6 +1223,102 @@ function placeCylinderBetween(mesh, start, end, lengthScale = 1) {
   mesh.position.copy(midpoint);
   mesh.scale.set(1, length, 1);
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+}
+
+function createRadialGlowTexture(inner, middle, outer) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const context = canvas.getContext('2d');
+  const gradient = context.createRadialGradient(128, 128, 4, 128, 128, 128);
+  gradient.addColorStop(0, inner);
+  gradient.addColorStop(0.34, middle);
+  gradient.addColorStop(1, outer);
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 256, 256);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function createTerminatorMaterial(strength) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      lightDirection: { value: new THREE.Vector3(-1, 0, 0) },
+      strength: { value: strength },
+      coverage: { value: 0 },
+      shadowColor: { value: new THREE.Color(0.006, 0.012, 0.027) },
+    },
+    vertexShader: `
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPosition;
+      void main() {
+        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+        vWorldPosition = worldPosition.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 lightDirection;
+      uniform float strength;
+      uniform float coverage;
+      uniform vec3 shadowColor;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPosition;
+      void main() {
+        vec3 normal = normalize(vWorldNormal);
+        float lightAmount = dot(normal, normalize(lightDirection));
+        float shadow = max(smoothstep(0.2, -0.24, lightAmount), coverage);
+        vec3 viewDirection = normalize(cameraPosition - vWorldPosition);
+        float rim = pow(1.0 - max(dot(normal, viewDirection), 0.0), 2.5);
+        float alpha = shadow * strength * (0.78 + rim * 0.18);
+        gl_FragColor = vec4(shadowColor, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    toneMapped: false,
+  });
+}
+
+function createAtmosphereMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      lightDirection: { value: new THREE.Vector3(-1, 0, 0) },
+      intensity: { value: 0.72 },
+    },
+    vertexShader: `
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPosition;
+      void main() {
+        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+        vWorldPosition = worldPosition.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 lightDirection;
+      uniform float intensity;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPosition;
+      void main() {
+        vec3 normal = normalize(vWorldNormal);
+        vec3 viewDirection = normalize(cameraPosition - vWorldPosition);
+        float fresnel = pow(1.0 - max(dot(normal, viewDirection), 0.0), 4.1);
+        float daylight = smoothstep(-0.35, 0.5, dot(normal, normalize(lightDirection)));
+        float alpha = fresnel * (0.24 + daylight * 0.76) * intensity;
+        gl_FragColor = vec4(0.16, 0.52, 1.0, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.BackSide,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  });
 }
 
 function roundRect(context, x, y, width, height, radius) {
